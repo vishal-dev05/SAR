@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: sar-postgres
+    environment:
+      POSTGRES_DB: sar_db
+      POSTGRES_USER: sar_admin
+      POSTGRES_PASSWORD: sar_password123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: sar-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+
+volumes:
+  postgres_data:
+  chroma_data:
