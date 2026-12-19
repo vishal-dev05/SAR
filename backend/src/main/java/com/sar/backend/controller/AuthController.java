@@ -16,6 +16,7 @@ import com.sar.backend.dto.RegisterRequest;
 import com.sar.backend.entity.User;
 import com.sar.backend.repository.UserRepository;
 import com.sar.backend.security.JwtUtil;
+import com.sar.backend.service.AuditLogService;
 
 import jakarta.validation.Valid;
 
@@ -26,13 +27,16 @@ public class AuthController {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+    private final AuditLogService auditLogService;
 
     public AuthController(UserRepository userRepository,
                           PasswordEncoder passwordEncoder,
-                          JwtUtil jwtUtil) {
+                          JwtUtil jwtUtil,
+                          AuditLogService auditLogService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
+        this.auditLogService = auditLogService;
     }
 
     @PostMapping("/register")
@@ -52,11 +56,19 @@ public class AuthController {
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         user.setRole(request.getRole());
 
-        userRepository.save(user);
+        User savedUser = userRepository.save(user);
 
-        String token = jwtUtil.generateToken(user.getUsername(), user.getRole());
+        auditLogService.log(
+                savedUser.getId(),
+                "USER_REGISTERED",
+                "USER",
+                savedUser.getId(),
+                "{\"message\":\"Registered user " + savedUser.getUsername() + " with role " + savedUser.getRole() + "\"}"
+        );
+
+        String token = jwtUtil.generateToken(savedUser.getUsername(), savedUser.getRole());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new AuthResponse(token, user.getUsername(), user.getRole()));
+                .body(new AuthResponse(token, savedUser.getUsername(), savedUser.getRole()));
     }
 
     @PostMapping("/login")
@@ -64,9 +76,24 @@ public class AuthController {
         User user = userRepository.findByUsername(request.getUsername()).orElse(null);
 
         if (user == null || !passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            auditLogService.log(
+                    user != null ? user.getId() : null,
+                    "LOGIN_FAILED",
+                    "USER",
+                    user != null ? user.getId() : 0L,
+                    "{\"message\":\"Failed login attempt for username: " + request.getUsername() + "\"}"
+            );
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("error", "Invalid username or password"));
         }
+
+        auditLogService.log(
+                user.getId(),
+                "USER_LOGIN",
+                "USER",
+                user.getId(),
+                "{\"message\":\"Successful login for username: " + user.getUsername() + "\"}"
+        );
 
         String token = jwtUtil.generateToken(user.getUsername(), user.getRole());
         return ResponseEntity.ok(new AuthResponse(token, user.getUsername(), user.getRole()));
